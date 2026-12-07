@@ -137,6 +137,7 @@
   let layout = null;
   let audioCtx = null;
   let compressor = null;
+  let leftBus = null;
   let master = null;
   const buffers = new Map();
   let sampleMidis = [];
@@ -418,6 +419,10 @@
       highShelf.frequency.value = 2500;
       highShelf.gain.value = 2.5;
 
+      leftBus = audioCtx.createGain();
+      leftBus.gain.value = state.leftVolume;
+      leftBus.connect(compressor);
+
       master = audioCtx.createGain();
       master.gain.value = state.volume * 0.9;
       compressor.connect(highpass);
@@ -508,8 +513,7 @@
 
     const gain = audioCtx.createGain();
     const velocity = clamp(Number(note.v) || 0.7, 0.05, 1);
-    const handGain = note.left ? state.leftVolume : 1;
-    const peak = clamp(0.38 * Math.pow(0.28 + 0.72 * velocity, 1.15) * handGain, 0.0001, 0.7);
+    const peak = clamp(0.38 * Math.pow(0.28 + 0.72 * velocity, 1.15), 0.0001, 0.7);
     const start = Math.max(when, audioCtx.currentTime);
     const release = start + Math.max(0.08, (note.audioD || note.d) / state.speed);
 
@@ -522,7 +526,7 @@
     gain.gain.exponentialRampToValueAtTime(0.0001, release + 0.12);
 
     source.connect(gain);
-    gain.connect(compressor);
+    gain.connect(note.left ? leftBus : compressor);
     source.start(start);
     source.stop(release + 0.16);
 
@@ -705,6 +709,9 @@
   function applyLeftVolume() {
     const value = clamp(Number(els.leftVol.value) || 0, 0, 100);
     state.leftVolume = value / 100;
+    if (audioCtx && leftBus) {
+      leftBus.gain.setTargetAtTime(state.leftVolume, audioCtx.currentTime, 0.02);
+    }
     els.leftVol.style.setProperty("--p", `${value}%`);
     els.leftVol.setAttribute("aria-valuetext", `${value}%`);
     try {

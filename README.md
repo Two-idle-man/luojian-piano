@@ -9,7 +9,7 @@
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
-![Status](https://img.shields.io/badge/status-v1.0.0-f59e0b)
+![Status](https://img.shields.io/badge/status-v1.1.0--dev-f59e0b)
 
 [项目概览](#1-项目概览) · [核心特性](#2-核心特性) · [系统架构](#3-系统架构) · [快速开始](#4-快速开始) · [配置与 API](#5-配置与-api) · [已知限制](#6-已知限制) · [目录结构](#7-目录结构) · [Roadmap](#8-roadmap) · [变更记录](#9-变更记录) · [License](#license)
 
@@ -75,7 +75,7 @@
 | 瀑布流落键 | `@tonejs/midi` + Canvas 2D | 88 键全键盘，5.5 秒可视窗口，左手蓝 / 右手橙，按键发光 |
 | 钢琴音色 | Salamander Grand Piano 30 采样 + Web Audio | 本地约 2 MB，无运行时 CDN；用 playbackRate 补偿音高 |
 | 练习控制 | Web Audio 调度器 | 0.5×–1.5×、播放/暂停、拖动进度、重播；空格 / ← → 快捷键 |
-| 双手平衡 | 左手音量滑杆 + 音区增益 | 默认 65%，可拖到 0 只听右手旋律 |
+| 双手平衡 | 左手音量总线 + 滑杆 + 音区增益 | 默认 65%，可拖到 0 只听右手旋律；调节会实时作用于已调度与正在发声的左手音符 |
 | 音色调整 | 35 Hz 高通 + 200 Hz 低切 + 2.5 kHz 提亮 + 软压缩 | 缓解完整编曲低音过厚、弱旋律被压住的问题 |
 | 取谱缓存 | 后端下载并按 track id 缓存 MIDI | 签名 URL 过期自动刷新；单文件 6 MB 上限 |
 | 移动端 / 无障碍 | 响应式 CSS、键盘焦点、ARIA、reduced-motion | 手机可单手操作；滑块与按钮保留原生可访问性 |
@@ -241,6 +241,7 @@ luojian-piano/
 - [x] 搜歌找 MIDI、瀑布流落键、钢琴采样播放
 - [x] 变速、暂停/拖动、重播、MIDI 下载
 - [x] 左手音量、音色 EQ、移动端布局
+- [x] 左手音量实时响应（独立总线，作用于已调度/正在发声音符）
 - [x] MIDI 延音踏板（CC64）处理，视觉/音频时长分离
 - [x] 本地 MIDI 文件导入与拖拽播放
 - [x] 本地 MusicXML / MXL 导入（浏览器端转换，不上传）
@@ -256,7 +257,7 @@ luojian-piano/
 
 ### 9.1 v1.0.0 → v1.1.0-dev（2026-12-07，`dev` 分支）
 
-本轮包含两类改动：**修复播放断续问题**与**新增本地琴谱导入**。
+本轮包含三类改动：**修复播放断续问题**、**新增本地琴谱导入**，以及**修复左手音量调节的响应缺陷**。
 
 #### 修复：MIDI 延音踏板被忽略导致的断续/颤音
 
@@ -277,6 +278,17 @@ luojian-piano/
 - **谱子转 MIDI 助手**：弹窗内置提示词模板（一键复制）、MusicXML 粘贴框与本地播放按钮；提示用户解析全在本机浏览器完成，版权谱面需自行确认授权。
 - **依赖与许可**：新增 `static/vendor/musicxml-io.js`（`musicxml-io` 0.14.0 的 IIFE 打包，约 72 KB，MIT），已记入 [`NOTICE`](NOTICE)。使用 esbuild 从 `musicxml-io/browser` 入口打包，命令见 NOTICE。
 - **验证**：双声部 + 踏板测试谱端到端通过（MusicXML → MIDI → 8 音符、左右手分离正确、3 个音符被延音）；`server.py --selftest` 通过；静态资源全部 200；无语法错误。
+
+#### 修复：左手音量调节存在延迟与新旧音量混杂
+
+- **现象**：播放中拖动左手音量时，已调度或正在发声的左手音符不会立即响应；低全局音量下更明显，像有残留低音或杂音。
+- **根因**：`playNote()` 原先在音符创建时把 `state.leftVolume` 一次性写入该音符的 peak；而 `scheduleAhead()` 会提前 1.5 秒调度音符。滑杆只更新了 `state.leftVolume`，不会修改已调度/正在发声音符的固定 peak，因此出现约 1.5 秒延迟和音量台阶。
+- **修复**：新增共享 `leftBus`（左手音量总线）。
+  - `ensureAudio()` 创建 `leftBus` 并接入 `compressor`；
+  - `playNote()` 不再在音符级乘左手音量，左手音符接入 `leftBus`，右手仍直接接 `compressor`；
+  - `applyLeftVolume()` 用 `setTargetAtTime(..., 0.02)` 实时平滑控制 `leftBus`，所有左手音符都随滑杆即时变化。
+- **行为保持**：稳态音量与修复前一致：修复前是 `peak × leftVolume × master`，修复后是 `peak × leftBus(= leftVolume) × master`；右手音量、全局音量、包络和音色链均未改变。
+- **验证**：`read_lints` 无错误；`server.py --selftest` 通过；静态源码检查 8 项全 PASS（含 `leftBus` 创建/连接/路由/实时更新与 `handGain` 移除）；`git diff` 显示仅 `static/app.js` 改动，+10/−3。
 
 ---
 
