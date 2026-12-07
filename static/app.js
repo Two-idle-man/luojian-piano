@@ -499,11 +499,14 @@
     const handGain = note.left ? state.leftVolume : 1;
     const peak = clamp(0.38 * Math.pow(0.28 + 0.72 * velocity, 1.15) * handGain, 0.0001, 0.7);
     const start = Math.max(when, audioCtx.currentTime);
-    const release = start + Math.max(0.08, note.d / state.speed);
+    const release = start + Math.max(0.08, (note.audioD || note.d) / state.speed);
 
+    const fadeStart = Math.max(start + 0.01, release - 0.02);
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(peak, start + 0.008);
-    gain.gain.setValueAtTime(peak, Math.max(start + 0.01, release - 0.02));
+    if (fadeStart > start + 0.008) {
+      gain.gain.setValueAtTime(peak, fadeStart);
+    }
     gain.gain.exponentialRampToValueAtTime(0.0001, release + 0.12);
 
     source.connect(gain);
@@ -728,6 +731,18 @@
     let maxDur = 0;
     let duration = Number(midi.duration) || 0;
 
+    const pedalEvents = [];
+    midi.tracks.forEach((track) => {
+      const cc64 = track.controlChanges && track.controlChanges[64];
+      if (!cc64) return;
+      cc64.forEach((event) => {
+        const t = Number(event.time);
+        if (!Number.isFinite(t)) return;
+        pedalEvents.push({ t: Math.max(0, t), down: Number(event.value) >= 1 });
+      });
+    });
+    pedalEvents.sort((a, b) => a.t - b.t);
+
     midi.tracks.forEach((track) => {
       if (track.channel === 9) return;
       const name = String(track.name || "").toLowerCase();
@@ -744,16 +759,45 @@
         notes.push({
           t,
           d,
+          audioD: d,
           m: Math.round(midiNumber),
           v: Number(note.velocity) || 0.7,
           left: forced ? forced === "L" : midiNumber < 60,
         });
-        if (d > maxDur) maxDur = d;
-        if (t + d > duration) duration = t + d;
       });
     });
 
     notes.sort((a, b) => a.t - b.t || a.m - b.m);
+
+    if (pedalEvents.length) {
+      notes.forEach((note) => {
+        const naturalEnd = note.t + note.d;
+        let pedalDown = false;
+        let pedalUp = Infinity;
+        for (let i = pedalEvents.length - 1; i >= 0; i -= 1) {
+          if (pedalEvents[i].t <= naturalEnd) {
+            pedalDown = pedalEvents[i].down;
+            if (pedalDown) {
+              for (let j = i + 1; j < pedalEvents.length; j += 1) {
+                if (!pedalEvents[j].down) { pedalUp = pedalEvents[j].t; break; }
+              }
+            }
+            break;
+          }
+        }
+        if (pedalDown && pedalUp > naturalEnd) {
+          note.audioD = Math.min(pedalUp, naturalEnd + 2.5) - note.t;
+          note.sustained = true;
+        }
+      });
+    }
+
+    notes.forEach((note) => {
+      const audible = note.audioD || note.d;
+      if (audible > maxDur) maxDur = audible;
+      if (note.t + audible > duration) duration = note.t + audible;
+    });
+
     return { notes, duration, maxDur };
   }
 
