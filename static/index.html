@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <meta name="description" content="搜一首歌，从开放 MIDI 曲库找谱，跟着落键练钢琴。可慢放、暂停、下载 MIDI。">
+  <title>落键 · 搜歌练琴</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css?v=20261207a">
+</head>
+<body>
+  <header class="site-head">
+    <a class="brand" href="/" aria-label="落键 首页">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="6" width="26" height="21" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M10 6v21M17 6v21M24 6v21" stroke="currentColor" stroke-width="1.4" opacity=".55"/>
+        <path d="M7.6 6h5.2v11H7.6zM14.6 6h5.2v11h-5.2zM21.6 6h5.2v11h-5.2z" fill="currentColor" opacity=".16"/>
+        <path d="M7.6 6h2.1v6.5H7.6zM14.6 6h2.1v6.5h-2.1zM21.6 6h2.1v6.5h-2.1z" fill="currentColor"/>
+      </svg>
+      <span class="brand-text">落键<small>Piano practice</small></span>
+    </a>
+    <a class="top-link" href="https://www.hamienet.com" target="_blank" rel="noopener noreferrer">开放 MIDI 档案 ↗</a>
+  </header>
+
+  <main id="content">
+    <section id="search-view" class="view">
+      <div class="hero">
+        <p class="eyebrow">SEARCH · FIND · PLAY</p>
+        <h1 id="hero-title">搜一首歌，<br><span class="grad">跟着落键弹。</span></h1>
+        <p class="lede">从开放 MIDI 曲库找谱，钢琴声实时合成。<br>可慢放、可暂停、可下载，零基础也能跟。</p>
+
+        <search>
+          <form id="search-form" class="search-box" action="/" method="get">
+            <label class="visually-hidden" for="q">歌名</label>
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="m16 16 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <input id="q" name="q" type="search" placeholder="输入歌名，比如 Merry Christmas Mr. Lawrence"
+                   autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
+                   enterkeyhint="search" maxlength="100" aria-describedby="search-hint">
+            <button id="search-btn" class="search-btn" type="submit">
+              <span class="btn-label">找谱</span>
+              <span class="btn-spinner" aria-hidden="true"></span>
+            </button>
+          </form>
+        </search>
+
+        <div id="chips" class="chips" role="group" aria-label="示例曲目"></div>
+        <p id="search-hint" class="hint">曲库以英文标题为主；部分中文歌名会自动换成英文名。搜不到就试试英文名或演奏者。</p>
+      </div>
+
+      <div id="loading-state" class="searching" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在找谱…</span>
+      </div>
+
+      <section id="results-wrap" class="results-wrap" hidden>
+        <div class="results-head">
+          <h2 id="results-title">找到的谱 <span id="results-count"></span></h2>
+          <p id="results-note" class="results-note"></p>
+        </div>
+        <div id="results" class="results"></div>
+      </section>
+
+      <div id="empty-state" class="empty-state" hidden>
+        <p id="empty-title" class="empty-title"></p>
+        <p id="empty-text" class="empty-text"></p>
+      </div>
+    </section>
+
+    <section id="player-view" class="view" hidden>
+      <div class="player-head">
+        <button id="back-btn" class="icon-btn" type="button" aria-label="返回搜索">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="song-meta">
+          <h1 id="song-title" tabindex="-1">曲目</h1>
+          <p id="song-sub"></p>
+        </div>
+        <div class="player-actions">
+          <a id="source-link" class="ghost-link" href="#" target="_blank" rel="noopener noreferrer">原曲页 ↗</a>
+          <a id="download-link" class="ghost-link" aria-disabled="true">下载 MIDI</a>
+        </div>
+      </div>
+
+      <div class="stage" id="stage" aria-busy="false">
+        <canvas id="canvas" role="img" aria-label="钢琴落键可视化：彩色音符从上往下落到 88 键键盘上" aria-describedby="canvas-desc"></canvas>
+        <p id="canvas-desc" class="visually-hidden">蓝色音符是左手，橙色音符是右手。音符落到键盘上时，对应的琴键会发光。</p>
+        <div id="stage-overlay" class="stage-overlay">
+          <span class="spinner" aria-hidden="true"></span>
+          <p id="stage-msg">正在取谱…</p>
+          <button id="retry-btn" class="retry-btn" type="button" hidden>重试</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="transport">
+          <button id="restart-btn" class="icon-btn" type="button" aria-label="从头开始">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5A8 8 0 1 1 4 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M4.5 4.5v5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="play-btn" class="play-btn" type="button" aria-label="播放" disabled>
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5h3.2v13H8zM13.8 5.5H17v13h-3.2z" fill="currentColor"/></svg>
+          </button>
+          <div class="time"><span id="cur-time">0:00</span><span class="sep">/</span><span id="dur-time">0:00</span></div>
+        </div>
+
+        <div class="seek-row">
+          <label class="visually-hidden" for="seek">播放进度</label>
+          <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-valuetext="0:00 / 0:00">
+        </div>
+
+        <div class="options">
+          <label class="opt" for="speed">速度
+            <select id="speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1.0×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+            </select>
+          </label>
+          <label class="opt volume-opt" for="volume">音量
+            <input id="volume" type="range" min="0" max="100" step="1" value="80" aria-valuetext="80%">
+          </label>
+          <label class="opt left-opt" for="left-vol">左手
+            <input id="left-vol" type="range" min="0" max="100" step="1" value="65" aria-valuetext="65%">
+          </label>
+          <div class="legend" role="group" aria-label="颜色说明">
+            <span><i class="dot dot-left" aria-hidden="true"></i>左手</span>
+            <span><i class="dot dot-right" aria-hidden="true"></i>右手</span>
+          </div>
+        </div>
+      </div>
+      <p class="player-tip">空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · 左手可单独调小或静音</p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <p>
+      MIDI 来自 <a href="https://www.hamienet.com" target="_blank" rel="noopener noreferrer">HamieNET 开放 MIDI 档案</a>
+      · 钢琴音色 <a href="https://tonejs.github.io/audio/salamander/" target="_blank" rel="noopener noreferrer">Salamander Grand Piano</a>
+      by Alexander Holm (CC BY 3.0)
+    </p>
+    <p class="foot-small">仅供个人练琴使用 · 谱面版权归原权利人所有</p>
+  </footer>
+
+  <p id="status" class="visually-hidden" role="status" aria-live="polite"></p>
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <script src="/vendor/Midi.js"></script>
+  <script src="/app.js?v=20261207a"></script>
+</body>
+</html>
