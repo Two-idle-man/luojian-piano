@@ -37,6 +37,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+musicxml-io
+-----------
+File: static/vendor/musicxml-io.js (IIFE bundle of musicxml-io 0.14.0)
+Source: https://github.com/tan-z-tan/musicxml-io
+License: MIT
+Used for browser-side MusicXML (.musicxml / .mxl) parsing and conversion to MIDI.
+Bundled with esbuild --format=iife --global-name=MusicXmlIO --minify
+from the "musicxml-io/browser" entry.
+
 MIDI data
 ---------
 This repository does not include MIDI files. At runtime, server.py searches and

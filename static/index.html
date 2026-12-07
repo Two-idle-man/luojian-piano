@@ -7,7 +7,7 @@
   <meta name="description" content="搜一首歌，从开放 MIDI 曲库找谱，跟着落键练钢琴。可慢放、暂停、下载 MIDI。">
   <title>落键 · 搜歌练琴</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css?v=20261207a">
+  <link rel="stylesheet" href="/style.css?v=20261207b">
 </head>
 <body>
   <header class="site-head">
@@ -49,6 +49,24 @@
 
         <div id="chips" class="chips" role="group" aria-label="示例曲目"></div>
         <p id="search-hint" class="hint">曲库以英文标题为主；部分中文歌名会自动换成英文名。搜不到就试试英文名或演奏者。</p>
+
+        <div class="import-bar" role="group" aria-label="导入本地琴谱">
+          <button id="import-midi-btn" class="import-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            导入 MIDI
+          </button>
+          <button id="import-xml-btn" class="import-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            导入 MusicXML
+          </button>
+          <button id="assistant-btn" class="import-btn ghost" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v1a5 5 0 0 0-1 9v2h14v-2a5 5 0 0 0-1-9V9a6 6 0 0 0-6-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 20v2m6-2v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            谱子转 MIDI
+          </button>
+        </div>
+        <p class="hint import-hint">也可以直接把 .mid / .musicxml / .mxl 文件拖到这里</p>
+        <input id="file-midi" class="visually-hidden" type="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+        <input id="file-xml" class="visually-hidden" type="file" accept=".musicxml,.mxl,.xml,text/xml,application/vnd.recordare.musicxml+xml">
       </div>
 
       <div id="loading-state" class="searching" hidden>
@@ -141,16 +159,41 @@
   <footer class="site-foot">
     <p>
       MIDI 来自 <a href="https://www.hamienet.com" target="_blank" rel="noopener noreferrer">HamieNET 开放 MIDI 档案</a>
+      · 支持导入本地 MIDI / MusicXML
       · 钢琴音色 <a href="https://tonejs.github.io/audio/salamander/" target="_blank" rel="noopener noreferrer">Salamander Grand Piano</a>
       by Alexander Holm (CC BY 3.0)
+      · MusicXML 解析 <a href="https://github.com/tan-z-tan/musicxml-io" target="_blank" rel="noopener noreferrer">musicxml-io</a> (MIT)
     </p>
     <p class="foot-small">仅供个人练琴使用 · 谱面版权归原权利人所有</p>
   </footer>
+
+  <div id="assistant-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="assistant-title">
+      <div class="modal-head">
+        <h2 id="assistant-title">把谱子转成可播放的 MIDI</h2>
+        <button id="assistant-close" class="icon-btn" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="modal-desc">把乐谱照片或文字描述发给支持图片理解的 AI，复制下面提示词，让它输出 MusicXML，再粘贴到下方便可直接播放。</p>
+      <label class="modal-label" for="prompt-text">第一步：复制提示词发给 AI</label>
+      <textarea id="prompt-text" class="prompt-box" readonly rows="8"></textarea>
+      <button id="copy-prompt-btn" class="import-btn" type="button">复制提示词</button>
+      <label class="modal-label" for="xml-paste">第二步：把 AI 输出的 MusicXML 粘贴到这里</label>
+      <textarea id="xml-paste" class="prompt-box" rows="6" placeholder="&lt;score-partwise version=&quot;4.0&quot;&gt;...&lt;/score-partwise&gt;"></textarea>
+      <p class="modal-note">不会上传任何内容，解析全部在本机浏览器完成。受版权保护的谱面请自行确认授权。</p>
+      <div class="modal-actions">
+        <button id="xml-play-btn" class="import-btn primary" type="button">播放</button>
+        <button id="assistant-cancel" class="import-btn ghost" type="button">取消</button>
+      </div>
+    </div>
+  </div>
 
   <p id="status" class="visually-hidden" role="status" aria-live="polite"></p>
   <div id="toast" class="toast" role="alert" hidden></div>
 
   <script src="/vendor/Midi.js"></script>
-  <script src="/app.js?v=20261207a"></script>
+  <script src="/vendor/musicxml-io.js"></script>
+  <script src="/app.js?v=20261207b"></script>
 </body>
 </html>

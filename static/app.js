@@ -100,6 +100,18 @@
     speed: $("#speed"),
     volume: $("#volume"),
     leftVol: $("#left-vol"),
+    importMidiBtn: $("#import-midi-btn"),
+    importXmlBtn: $("#import-xml-btn"),
+    assistantBtn: $("#assistant-btn"),
+    fileMidi: $("#file-midi"),
+    fileXml: $("#file-xml"),
+    assistantModal: $("#assistant-modal"),
+    assistantClose: $("#assistant-close"),
+    assistantCancel: $("#assistant-cancel"),
+    copyPromptBtn: $("#copy-prompt-btn"),
+    promptText: $("#prompt-text"),
+    xmlPaste: $("#xml-paste"),
+    xmlPlayBtn: $("#xml-play-btn"),
   };
 
   const state = {
@@ -726,7 +738,7 @@
     els.songSub.textContent = bits.join(" · ");
   }
 
-  function buildNotes(midi) {
+  function buildNotes(midi, extraPedals) {
     const notes = [];
     let maxDur = 0;
     let duration = Number(midi.duration) || 0;
@@ -741,6 +753,13 @@
         pedalEvents.push({ t: Math.max(0, t), down: Number(event.value) >= 1 });
       });
     });
+    if (Array.isArray(extraPedals)) {
+      extraPedals.forEach((event) => {
+        if (event && Number.isFinite(event.t)) {
+          pedalEvents.push({ t: Math.max(0, event.t), down: !!event.down });
+        }
+      });
+    }
     pedalEvents.sort((a, b) => a.t - b.t);
 
     midi.tracks.forEach((track) => {
@@ -812,6 +831,233 @@
     if (kind === "error") {
       requestAnimationFrame(() => els.retryBtn.focus({ preventScroll: true }));
     }
+  }
+
+  const CONVERT_PROMPT = [
+    "请把这张乐谱照片转换成 MusicXML 格式的乐谱文件。要求：",
+    "1. 只输出 MusicXML 代码（从 <score-partwise> 开始），不要输出任何解释文字。",
+    "2. 准确识别音高、时值、调号、拍号与速度。",
+    "3. 钢琴谱请用两个声部（<staff>1</staff> 右手，<staff>2</staff> 左手）。",
+    "4. 保留延音踏板标记（<pedal type=\"start\"/> 与 <pedal type=\"stop\"/>）。",
+    "5. 无法辨认的地方请凭乐理合理推测，不要留空或输出占位符。",
+    "6. 确保 XML 结构完整、可被 MuseScore 打开。",
+    "",
+    "乐谱图片见附件。",
+  ].join("\n");
+
+  function describeFile(file) {
+    const name = file && file.name ? String(file.name) : "本地琴谱";
+    return name.replace(/\.[^.]+$/, "");
+  }
+
+  function prepareBuilt(built) {
+    if (!built.notes.length) throw new Error("这份琴谱没有可播放的音符");
+    if (built.duration > 60 * 30) throw new Error("这首超过 30 分钟，暂时不加载");
+    if (built.notes[0].t > 1.2) {
+      const shift = built.notes[0].t - 0.4;
+      built.notes.forEach((note) => {
+        note.t = Math.max(0, note.t - shift);
+      });
+      built.duration = Math.max(0.2, built.duration - shift);
+    }
+    return built;
+  }
+
+  async function openLocalScore(arrayBuffer, title, kind, extraPedals) {
+    const seq = ++loadSeq;
+    state.track = { id: "", title, url: "", local: true, kind };
+    state.ready = false;
+    state.playing = false;
+    state.notes = [];
+    state.maxDur = 0;
+    state.duration = 0;
+    state.pausedAt = 0;
+    state.currentTime = 0;
+    state.noteIndex = 0;
+
+    stopVoices(0.01);
+    setScheduler(false);
+    updatePlayButton();
+    els.songTitle.textContent = displayTitle(title);
+    els.sourceLink.href = "https://www.musicxml.com";
+    els.downloadLink.removeAttribute("href");
+    els.downloadLink.setAttribute("aria-disabled", "true");
+    els.curTime.textContent = "0:00";
+    els.durTime.textContent = "0:00";
+    els.seek.value = "0";
+    els.seek.style.setProperty("--p", "0%");
+    els.seek.setAttribute("aria-valuetext", "0:00 / 0:00");
+    lastAriaSecond = -1;
+
+    showView("player");
+    els.songTitle.focus({ preventScroll: true });
+    setOverlay("loading", "正在解析琴谱…");
+
+    try {
+      ensureAudio();
+      if (typeof Midi === "undefined") throw new Error("MIDI 解析器没有加载");
+      const midi = new Midi(arrayBuffer);
+      const built = buildNotes(midi, extraPedals);
+      prepareBuilt(built);
+      if (seq !== loadSeq) return;
+
+      state.notes = built.notes;
+      state.duration = built.duration;
+      state.maxDur = built.maxDur;
+      renderSongMeta(state.track, state.duration, state.notes.length);
+      els.durTime.textContent = fmtTime(state.duration);
+      els.seek.setAttribute("aria-valuetext", `0:00 / ${fmtTime(state.duration)}`);
+      els.status.textContent = `已导入 ${title}，共 ${state.notes.length} 个音符`;
+
+      setupOverlayProgress();
+      await loadSamples((done, total) => {
+        if (seq === loadSeq) {
+          els.overlayMsg.textContent = `正在加载钢琴音色 ${done}/${total}…`;
+        }
+      });
+      if (seq !== loadSeq) return;
+
+      state.ready = true;
+      updatePlayButton();
+      updateTimeUi(true);
+      resizeCanvas();
+      setOverlay("done", "");
+    } catch (error) {
+      if (seq !== loadSeq) return;
+      const message = errorMessage(error, "导入失败，请检查文件格式");
+      setOverlay("error", message);
+      toast(message);
+    }
+  }
+
+  async function importMidiFile(file) {
+    if (!file) return;
+    const size = file.size || 0;
+    if (size > 20 * 1024 * 1024) {
+      toast("MIDI 文件不能超过 20 MB");
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      await openLocalScore(buffer, describeFile(file), "MIDI");
+    } catch (error) {
+      toast(errorMessage(error, "读取 MIDI 失败"));
+    }
+  }
+
+  function quarterToSec(quarter, breakpoints) {
+    if (!breakpoints.length) return 0;
+    let i = 0;
+    while (i < breakpoints.length - 1 && breakpoints[i + 1].quarterPos <= quarter) i += 1;
+    const a = breakpoints[i];
+    const b = breakpoints[Math.min(i + 1, breakpoints.length - 1)];
+    if (b.quarterPos <= a.quarterPos) return a.midiSec;
+    const ratio = (quarter - a.quarterPos) / (b.quarterPos - a.quarterPos);
+    return a.midiSec + ratio * (b.midiSec - a.midiSec);
+  }
+
+  function extractMusicXmlPedals(score) {
+    const M = window.MusicXmlIO;
+    if (!M || !M.getPedalMarkings || !M.generatePlaybackTimeline) return [];
+    const marks = M.getPedalMarkings(score);
+    if (!marks.length) return [];
+    const timeline = M.generatePlaybackTimeline(score);
+    const starts = new Map();
+    timeline.breakpoints.forEach((bp) => {
+      if (!starts.has(bp.measureNumber)) starts.set(bp.measureNumber, bp.quarterPos);
+    });
+    let fallback = 0;
+    const measureStart = (index, number) => {
+      if (starts.has(number)) return starts.get(number);
+      return fallback;
+    };
+    const events = [];
+    const part = score.parts && score.parts[0];
+    if (!part || !part.measures) return events;
+    part.measures.forEach((measure, mi) => {
+      const mq = measureStart(mi, measure.number);
+      let tick = 0;
+      let measureTicks = 0;
+      measure.entries.forEach((entry) => {
+        if (entry.type === "note") {
+          tick += Number(entry.duration) || 0;
+          measureTicks += Number(entry.duration) || 0;
+        } else if (entry.type === "backup") {
+          tick -= Number(entry.duration) || 0;
+        } else if (entry.type === "forward") {
+          tick += Number(entry.duration) || 0;
+        } else if (entry.type === "direction" && entry.directionTypes) {
+          const pedal = entry.directionTypes.find((d) => d.kind === "pedal");
+          if (pedal) {
+            const divisions = M.getDivisions ? (M.getDivisions(score, { part: 0 }) || 1) : 1;
+            const quarter = mq + tick / divisions;
+            events.push({ t: quarterToSec(quarter, timeline.breakpoints), down: pedal.type === "start" });
+          }
+        }
+      });
+      fallback = mq + measureTicks / 4;
+    });
+    return events.sort((a, b) => a.t - b.t);
+  }
+
+  async function importMusicXmlText(text, title) {
+    const raw = String(text || "").trim();
+    if (!raw) {
+      toast("请先粘贴 MusicXML 内容");
+      return;
+    }
+    if (typeof MusicXmlIO === "undefined") {
+      toast("MusicXML 解析器没有加载");
+      return;
+    }
+    try {
+      let score = null;
+      const rawText = raw.replace(/^```(?:xml)?\s*/i, "").replace(/```\s*$/, "");
+      if (/^\s*<score-partwise/i.test(rawText)) {
+        score = MusicXmlIO.parse(rawText);
+      } else if (rawText.includes("<score-partwise")) {
+        const start = rawText.indexOf("<score-partwise");
+        const end = rawText.lastIndexOf("</score-partwise>");
+        if (end > start) score = MusicXmlIO.parse(rawText.slice(start, end + 17));
+      }
+      if (!score) throw new Error("没有找到有效的 MusicXML 内容");
+
+      const midiBytes = MusicXmlIO.exportMidi(score, { tempo: 120 });
+      const buffer = midiBytes.buffer instanceof ArrayBuffer
+        ? midiBytes.buffer.slice(midiBytes.byteOffset, midiBytes.byteOffset + midiBytes.byteLength)
+        : midiBytes;
+      const pedals = extractMusicXmlPedals(score);
+      await openLocalScore(buffer, title || "本地琴谱", "MusicXML", pedals);
+    } catch (error) {
+      toast(errorMessage(error, "MusicXML 解析失败，请检查内容是否完整"));
+    }
+  }
+
+  async function importMusicXmlFile(file) {
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      toast("MusicXML 文件不能超过 20 MB");
+      return;
+    }
+    try {
+      const text = await file.text();
+      await importMusicXmlText(text, describeFile(file));
+    } catch (error) {
+      toast(errorMessage(error, "读取 MusicXML 失败"));
+    }
+  }
+
+  function openAssistant() {
+    els.promptText.value = CONVERT_PROMPT;
+    els.xmlPaste.value = "";
+    els.assistantModal.hidden = false;
+    els.xmlPaste.focus();
+  }
+
+  function closeAssistant() {
+    els.assistantModal.hidden = true;
+    els.promptText.value = "";
+    els.xmlPaste.value = "";
   }
 
   async function openTrack(item) {
@@ -1185,6 +1431,63 @@
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
     runSearch(els.q.value);
+  });
+
+  els.importMidiBtn.addEventListener("click", () => els.fileMidi.click());
+  els.importXmlBtn.addEventListener("click", () => els.fileXml.click());
+  els.assistantBtn.addEventListener("click", openAssistant);
+  els.assistantClose.addEventListener("click", closeAssistant);
+  els.assistantCancel.addEventListener("click", closeAssistant);
+  els.assistantModal.addEventListener("click", (event) => {
+    if (event.target === els.assistantModal) closeAssistant();
+  });
+  els.copyPromptBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(els.promptText.value);
+      toast("提示词已复制");
+    } catch {
+      els.promptText.select();
+      toast("请手动复制选中的提示词");
+    }
+  });
+  els.xmlPlayBtn.addEventListener("click", () => {
+    importMusicXmlText(els.xmlPaste.value, "粘贴的琴谱");
+  });
+  els.fileMidi.addEventListener("change", () => {
+    const file = els.fileMidi.files && els.fileMidi.files[0];
+    if (file) importMidiFile(file);
+    els.fileMidi.value = "";
+  });
+  els.fileXml.addEventListener("change", () => {
+    const file = els.fileXml.files && els.fileXml.files[0];
+    if (file) importMusicXmlFile(file);
+    els.fileXml.value = "";
+  });
+
+  document.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  document.addEventListener("dragleave", (event) => {
+    if (event.target === document.documentElement || event.target === document.body) {
+      document.body.classList.remove("is-dragover");
+    }
+  });
+  document.addEventListener("drop", (event) => {
+    if (!event.dataTransfer || !event.dataTransfer.files || !event.dataTransfer.files.length) return;
+    event.preventDefault();
+    document.body.classList.remove("is-dragover");
+    const file = event.dataTransfer.files[0];
+    const name = (file.name || "").toLowerCase();
+    if (/\.(mid|midi)$/.test(name)) importMidiFile(file);
+    else if (/\.(musicxml|mxl|xml)$/.test(name)) importMusicXmlFile(file);
+    else toast("请拖入 .mid / .musicxml / .mxl 文件");
+  });
+  document.addEventListener("dragenter", (event) => {
+    if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes("Files")) {
+      document.body.classList.add("is-dragover");
+    }
   });
 
   els.backBtn.addEventListener("click", goBack);

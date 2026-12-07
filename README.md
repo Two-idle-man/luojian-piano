@@ -69,6 +69,7 @@
 | 能力 | 实现 | 说明 |
 |---|---|---|
 | 搜歌找谱 | 代理 HamieNET API，多查询召回 + 本地排序 | 最多返回 30 条；英文标题最准；中文名支持示例映射与原名回退 |
+| 导入本地琴谱 | 浏览器端解析 `.mid` / `.musicxml` / `.mxl`，支持拖拽与粘贴 | 全程在本机完成、不上传；MusicXML 用 `musicxml-io`（MIT）转成 MIDI 后复用同一套解析与播放管线；踏板标记会转成延音 |
 | 瀑布流落键 | `@tonejs/midi` + Canvas 2D | 88 键全键盘，5.5 秒可视窗口，左手蓝 / 右手橙，按键发光 |
 | 钢琴音色 | Salamander Grand Piano 30 采样 + Web Audio | 本地约 2 MB，无运行时 CDN；用 playbackRate 补偿音高 |
 | 练习控制 | Web Audio 调度器 | 0.5×–1.5×、播放/暂停、拖动进度、重播；空格 / ← → 快捷键 |
@@ -89,15 +90,22 @@ Python stdlib HTTP server (server.py)
     │  search / detail / signed MIDI URL
     ▼
 HamieNET open MIDI archive
+
+Browser（本地导入路径，全程不上传）
+    本地 .mid ────────────────► @tonejs/midi ──┐
+    本地 .musicxml/.mxl ───► musicxml-io ──────┤
+                                               ▼
+                                    buildNotes → 同一套动画/音乐
 ```
 
 | 模块 | 位置 | 职责 |
 |---|---|---|
 | HTTP / 搜索 | `server.py` | 静态文件、搜索代理、排序、MIDI 下载与缓存、健康检查 |
-| 播放器 | `static/app.js` | 搜索 UI、音符解析、音频调度、Canvas 绘制、双手平衡 |
-| 页面结构 | `static/index.html` | 语义化结构、表单、播放器控制、ARIA |
-| 视觉 | `static/style.css` | 深色主题、响应式布局、滑块与焦点状态 |
+| 播放器 | `static/app.js` | 搜索 UI、音符解析、音频调度、Canvas 绘制、双手平衡、本地导入与 MusicXML 踏板提取 |
+| 页面结构 | `static/index.html` | 语义化结构、表单、播放器控制、ARIA、本地导入入口与转换助手弹窗 |
+| 视觉 | `static/style.css` | 深色主题、响应式布局、滑块与焦点状态、导入按钮与弹窗样式 |
 | MIDI 解析 | `static/vendor/Midi.js` | @tonejs/midi UMD 构建 |
+| MusicXML 解析 | `static/vendor/musicxml-io.js` | musicxml-io 0.14.0 IIFE 打包（MIT），解析/转 MIDI |
 | 钢琴采样 | `static/samples/*.mp3` | Salamander 30 个音高采样（CC BY 3.0） |
 | 部署 | `deploy/piano-player.service` | systemd 单元示例 |
 
