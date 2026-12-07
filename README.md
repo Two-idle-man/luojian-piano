@@ -11,16 +11,16 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Status](https://img.shields.io/badge/status-v1.0.0-f59e0b)
 
-[项目概览](#1-项目概览) · [核心特性](#2-核心特性) · [系统架构](#3-系统架构) · [快速开始](#4-快速开始) · [配置与 API](#5-配置与-api) · [已知限制](#6-已知限制) · [目录结构](#7-目录结构) · [Roadmap](#8-roadmap) · [License](#license)
+[项目概览](#1-项目概览) · [核心特性](#2-核心特性) · [系统架构](#3-系统架构) · [快速开始](#4-快速开始) · [配置与 API](#5-配置与-api) · [已知限制](#6-已知限制) · [目录结构](#7-目录结构) · [Roadmap](#8-roadmap) · [变更记录](#9-变更记录) · [License](#license)
 
 </div>
 
 > **项目定位：一个搜歌找 MIDI、跟着落键练琴的网页播放器，不是五线谱排版软件，也不自带 MIDI 曲库。**
 > 曲谱数据来自 HamieNET 开放 MIDI 档案，音频采样来自 Salamander Grand Piano；需要部署机可访问上游，浏览器支持 Web Audio。
 >
-> `v1.0.0 · 2026-12-07 · 实测 Python 3.12 + Chromium（桌面 1440×960 / 手机 390×844）`
+> `v1.1.0-dev · 2026-12-07 · 实测 Python 3.12 + Chromium（桌面 1440×960 / 手机 390×844）`
 
-**搜歌即练** · **30 个钢琴采样** · **左手音量可调** · **0 运行时依赖** · **手机可用**
+**搜歌即练** · **本地导入** · **30 个钢琴采样** · **左手音量可调** · **0 运行时依赖** · **手机可用**
 
 **在线体验：<https://piano.010626.xyz>**（公开只读，无需登录）
 
@@ -42,6 +42,7 @@
 - [6. 已知限制](#6-已知限制)
 - [7. 目录结构](#7-目录结构)
 - [8. Roadmap](#8-roadmap)
+- [9. 变更记录](#9-变更记录)
 - [License](#license)
 
 ---
@@ -57,9 +58,10 @@
 ### 1.2 方案
 
 - 后端代理 **HamieNET** 开放 MIDI 档案的搜索与下载，按标题/演奏者做简单排序，并缓存下载过的 MIDI。
+- 也支持**导入本地琴谱**：`.mid` 与 `.musicxml` / `.mxl` 都在浏览器端解析，不上传文件；MusicXML 经 `musicxml-io` 转成标准 MIDI 后走同一套渲染与播放管线。
 - 前端用 `@tonejs/midi` 解析 MIDI，用 Canvas 2D 绘制瀑布流落键与 88 键键盘。
 - 用 Web Audio 按音符时间表调度 30 个本地 Salamander 钢琴采样，支持变速、暂停、拖动、重播和左手音量。
-- 不建账号、不做上传、不内置 MIDI 曲库；界面不依赖前端框架，后端只用 Python 标准库。
+- 不建账号、不上传用户文件、不内置 MIDI 曲库；界面不依赖前端框架，后端只用 Python 标准库。
 - 不做五线谱排版；当前定位是“落键练习器”，不是完整制谱/阅谱工具。
 
 ---
@@ -131,6 +133,12 @@ piano-player listening on http://127.0.0.1:18086
 
 打开 `http://127.0.0.1:18086`，搜索 `Merry Christmas Mr. Lawrence`，点第一首 4:48 的 Piano 版即可落键播放。
 
+**导入自己的琴谱**（不需要访问 HamieNET，文件不会上传）：
+
+- 点「导入 MIDI」或直接把 `.mid` 文件拖进页面；
+- 点「导入 MusicXML」选择 `.musicxml` / `.mxl` 文件；
+- 点「谱子转 MIDI」：复制内置提示词发给支持图片理解的 AI，把 AI 输出的 MusicXML 粘贴进来即可播放。
+
 跑内置检查：
 
 ```bash
@@ -198,7 +206,8 @@ sudo systemctl enable --now piano-player
 - **音频是采样回放**：30 个音高采样 + 移调，不是逐键逐力度录音；极端移调或密集和弦会有音色/动态妥协。
 - **单进程后端**：搜索与 MIDI 下载通过线程池并发，未做多实例/分布式缓存；大量并发时需要加反向代理限流。
 - **公开 demo 无鉴权**：任何人拿到链接都可搜索和播放；主要风险是流量与被刷上游。需要限制时请加认证/限流。
-- **版权**：MIDI 与谱面版权归原权利人；仓库不包含 MIDI 文件，仅供个人练习。商用或再分发前请自行确认授权。
+- **本地导入的边界**：MusicXML 转换在浏览器内完成，但复杂记谱（装饰音、微音程、跨谱表连音）可能被简化；AI 从图片转出的 MusicXML 质量取决于 AI 本身，建议先校对。
+- **版权**：MIDI 与谱面版权归原权利人；仓库不包含 MIDI 文件，仅供个人练习。用户导入的琴谱不会上传，但商用或再分发前请自行确认授权。
 
 ---
 
@@ -208,11 +217,13 @@ sudo systemctl enable --now piano-player
 luojian-piano/
 ├── server.py                  # 标准库 HTTP 服务、搜索代理、MIDI 缓存
 ├── static/
-│   ├── index.html             # 页面结构
-│   ├── app.js                 # 搜索、音频调度、Canvas 落键
-│   ├── style.css              # 深色主题与响应式
+│   ├── index.html             # 页面结构、本地导入入口、转换助手弹窗
+│   ├── app.js                 # 搜索、音频调度、Canvas 落键、本地导入与踏板处理
+│   ├── style.css              # 深色主题与响应式、导入 UI
 │   ├── favicon.svg
-│   ├── vendor/Midi.js         # @tonejs/midi UMD
+│   ├── vendor/
+│   │   ├── Midi.js            # @tonejs/midi UMD
+│   │   └── musicxml-io.js     # musicxml-io 0.14.0 IIFE（MIT）
 │   └── samples/*.mp3          # Salamander 30 个采样
 ├── deploy/piano-player.service
 ├── docs/screenshot.png
@@ -225,16 +236,47 @@ luojian-piano/
 
 ## 8. Roadmap
 
-当前版本：**v1.0.0**（2026-12-07）
+当前版本：**v1.1.0-dev**（2026-12-07，`dev` 分支）
 
 - [x] 搜歌找 MIDI、瀑布流落键、钢琴采样播放
 - [x] 变速、暂停/拖动、重播、MIDI 下载
 - [x] 左手音量、音色 EQ、移动端布局
+- [x] MIDI 延音踏板（CC64）处理，视觉/音频时长分离
+- [x] 本地 MIDI 文件导入与拖拽播放
+- [x] 本地 MusicXML / MXL 导入（浏览器端转换，不上传）
+- [x] 谱子转 MIDI 助手（提示词模板 + MusicXML 粘贴）
 - [ ] 整体移调（±12 半音）与右手单独模式
 - [ ] A/B 循环、分句练习
 - [ ] 五线谱视图（Verovio / MEI）
-- [ ] 本地 MIDI 文件拖拽播放
 - [ ] 更多开放曲库与检索源
+
+---
+
+## 9. 变更记录
+
+### 9.1 v1.0.0 → v1.1.0-dev（2026-12-07，`dev` 分支）
+
+本轮包含两类改动：**修复播放断续问题**与**新增本地琴谱导入**。
+
+#### 修复：MIDI 延音踏板被忽略导致的断续/颤音
+
+- **现象**：播放某些 MIDI（如卡农）时音符听起来断续、有颤音感；HamieNET 原站播放同一 MIDI 却连贯。
+- **根因**：`buildNotes()` 只读取了音符（note on/off），**完全没有处理 MIDI 的延音踏板事件（CC64）**。以卡农为例，该 MIDI 含 372 个 CC64 事件、26.9% 音符短于 150 ms；踏板踩下期间本应延续的和弦被按原始短时值切断，于是听起来断续。这不是音准问题，也不是编译/解析错误。
+- **附带发现**：原版播放器「音条是断续短块、但听感连续」，说明它把**可视化时长与音频时长分开**处理；本项目最初两者共用同一个 `note.d`。
+- **修复**：
+  1. `buildNotes()` 收集 CC64 踏板事件（`@tonejs/midi` 中 `event.value` 是 0/1，不是 0–127），音符自然结束点若落在踏板按下区间，就延长到抬起时刻（上限 +2.5 s）。
+  2. 音符新增 `audioD` 字段：**`d` 保持原始时值供 Canvas 绘制音条，`audioD` 存延音后的时值供 Web Audio 播放**，两者分离，与原版表现一致。
+  3. 修正极短音符的音量包络：`setValueAtTime(peak, fadeStart)` 原先可能早于 attack 结束，导致音量骤变。
+- **效果验证**：3299 音符的卡农中 1817 个被延音；<150 ms 短音符从 888 降到 152（−82.9%）；平均音符时长 0.76 s → 1.23 s。
+
+#### 新增：本地琴谱导入（排名 1/2/3 增量需求）
+
+- **MIDI 上传/拖拽**：搜索页新增「导入 MIDI」按钮，支持把 `.mid` 文件拖进页面。
+- **MusicXML 上传/粘贴**：支持 `.musicxml` / `.mxl` 文件与 XML 文本粘贴。实现上用 `musicxml-io`（MIT）的 `exportMidi()` 把 MusicXML 转成标准 MIDI，再复用现有 `@tonejs/midi` + `buildNotes()` 管线——避免自己拼音符事件，准确且改动小。
+- **踏板缺口与修复**：`musicxml-io` 的 `exportMidi()` 不输出 CC64。通过 `extractMusicXmlPedals()` 读取 `<pedal>` 标记与播放时间轴，把踏板时间换算成秒，作为 `extraPedals` 传给 `buildNotes()`，因此 MusicXML 导入同样有延音效果。
+- **谱子转 MIDI 助手**：弹窗内置提示词模板（一键复制）、MusicXML 粘贴框与本地播放按钮；提示用户解析全在本机浏览器完成，版权谱面需自行确认授权。
+- **依赖与许可**：新增 `static/vendor/musicxml-io.js`（`musicxml-io` 0.14.0 的 IIFE 打包，约 72 KB，MIT），已记入 [`NOTICE`](NOTICE)。使用 esbuild 从 `musicxml-io/browser` 入口打包，命令见 NOTICE。
+- **验证**：双声部 + 踏板测试谱端到端通过（MusicXML → MIDI → 8 音符、左右手分离正确、3 个音符被延音）；`server.py --selftest` 通过；静态资源全部 200；无语法错误。
 
 ---
 
